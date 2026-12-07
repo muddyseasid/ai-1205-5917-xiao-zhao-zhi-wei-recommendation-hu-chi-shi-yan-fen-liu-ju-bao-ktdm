@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import json
 from typing import Any
 
 
@@ -71,6 +72,47 @@ class PersistedBreakerTicketRecord:
 
 
 @dataclass(frozen=True)
+class PersistedDriftReviewRecord:
+    """Persisted epoch-quota-aware exposure drift review verdict with full evidence chain."""
+
+    review_id: str
+    experiment_id: str
+    control_id: str
+    severity: str
+    status: str
+    reason_code: str
+    breaker_trigger_recommended: bool
+    stop_loss_action: str
+    epoch_versions: tuple[int, ...]
+    pooled_chi_square: float
+    observed_treatment_total: int
+    observed_control_total: int
+    fallback_diverted_total: int
+    evidence_json: str
+    finding_json: str
+    reviewed_at: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "review_id": self.review_id,
+            "experiment_id": self.experiment_id,
+            "control_id": self.control_id,
+            "severity": self.severity,
+            "status": self.status,
+            "reason_code": self.reason_code,
+            "breaker_trigger_recommended": self.breaker_trigger_recommended,
+            "stop_loss_action": self.stop_loss_action,
+            "epoch_versions": list(self.epoch_versions),
+            "pooled_chi_square": round(self.pooled_chi_square, 6),
+            "observed_treatment_total": self.observed_treatment_total,
+            "observed_control_total": self.observed_control_total,
+            "fallback_diverted_total": self.fallback_diverted_total,
+            "evidence": json.loads(self.evidence_json),
+            "reviewed_at": self.reviewed_at,
+        }
+
+
+@dataclass(frozen=True)
 class ChronicleRecordBundle:
     """Combined snapshot of recent effective views and stop-loss breaker tickets."""
 
@@ -78,6 +120,7 @@ class ChronicleRecordBundle:
     active_config_hash: str
     effective_views: list[EffectiveMutexView] = field(default_factory=list)
     breaker_tickets: list[PersistedBreakerTicketRecord] = field(default_factory=list)
+    drift_reviews: list[PersistedDriftReviewRecord] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -85,4 +128,5 @@ class ChronicleRecordBundle:
             "active_config_hash": self.active_config_hash,
             "effective_views": [v.to_dict() for v in self.effective_views],
             "breaker_tickets": [t.to_dict() for t in self.breaker_tickets],
+            "drift_reviews": [r.to_dict() for r in self.drift_reviews],
         }

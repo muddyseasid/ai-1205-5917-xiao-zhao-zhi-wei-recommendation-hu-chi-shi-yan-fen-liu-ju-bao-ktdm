@@ -4,6 +4,7 @@ from .contracts import (
     ChronicleRecordBundle,
     EffectiveMutexView,
     PersistedBreakerTicketRecord,
+    PersistedDriftReviewRecord,
 )
 from .service import CampusAbChronicleService
 
@@ -12,4 +13,5 @@ __all__ = [
     "ChronicleRecordBundle",
     "EffectiveMutexView",
     "PersistedBreakerTicketRecord",
+    "PersistedDriftReviewRecord",
 ]

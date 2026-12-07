@@ -141,6 +141,20 @@ def run_degraded(db_path: str | None = None) -> dict[str, Any]:
         }
 
 
+def run_ledger_audit(ledger_path: str, db_path: str | None = None) -> dict[str, Any]:
+    """Review actual ledger exposures against per-generation quotas and persist the verdict."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        resolved_db = db_path or str(Path(tmpdir) / "campus_ab_ledger_audit.db")
+        runtime = CampusAbRuntime(db_path=resolved_db)
+        payload = load_json_file(Path(ledger_path))
+        if "exposure_rows" not in payload and "epoch_quotas" in payload:
+            payload = {"exposure_rows": payload.get("exposure_rows", []), "expected_quotas": payload["epoch_quotas"]}
+        elif "epoch_quotas" in payload:
+            payload = dict(payload)
+            payload["expected_quotas"] = payload["epoch_quotas"]
+        return runtime.audit_exposure_ledger(payload)
+
+
 def run_route_mutex(requests_path: str, db_path: str | None = None) -> dict[str, Any]:
     """Execute mutex routing for a graduate requests JSON file."""
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -201,6 +215,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_trip.add_argument("--reports", type=int, required=True)
     p_trip.add_argument("--impressions", type=int, required=True)
     p_trip.add_argument("--db-path", default=None)
+
+    p_audit = sub.add_parser(
+        "audit-ledger",
+        help="Review ledger exposure drift against per-epoch effective quotas",
+    )
+    p_audit.add_argument(
+        "--ledger",
+        default=str(root / "sample_data" / "campus_exposure_ledger_audit.json"),
+    )
+    p_audit.add_argument("--db-path", default=None)
     return parser
 
 
@@ -221,6 +245,8 @@ def main(argv: list[str] | None = None) -> int:
                 impressions=args.impressions,
                 db_path=args.db_path,
             )
+        elif args.command == "audit-ledger":
+            result = run_ledger_audit(ledger_path=args.ledger, db_path=args.db_path)
         else:
             parser.error(f"unknown command: {args.command}")
             return 2

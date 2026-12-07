@@ -73,3 +73,43 @@
 - `config_hash TEXT NOT NULL`
 - `reason_code TEXT NOT NULL`
 - `issued_at TEXT NOT NULL`
+
+## 4. 曝光台账漂移复核契约（M8）
+
+### `LedgerExposureRow` 台账实际曝光行
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `ledger_row_id` | `string` | 非空 | 台账来源记录唯一标识，进入证据链 |
+| `experiment_id` / `control_id` | `string` | 非空 | 复核实验对（实验侧/对照侧） |
+| `epoch_version` | `integer` | `>= 1` | 曝光所属世代，用于选取该世代有效配额 |
+| `assigned_arm` | `string` | `TREATMENT` / `CONTROL` | 曝光实际分配到的比较臂 |
+| `attribution` | `string` | `ROUTED` / `FALLBACK_DIVERTED` | `FALLBACK_DIVERTED` 为举报熔断后改投基线，单独归因 |
+| `bucket_id` | `integer \| null` | 可空 | 路由时确定性桶号 |
+| `exposure_metric` | `number` | 有限实数 | 进入 Welch Z 检验的曝光指标 |
+| `source_ticket_id` | `string \| null` | 可空 | 触发转基线的熔断止损单号 |
+
+### `EpochExpectedQuota` 世代有效配额
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `epoch_version` | `integer` | 配额生效世代 |
+| `treatment_weight` / `control_weight` | `number` | 该世代两比较槽位的发布权重（`weight_share`） |
+| `expected_treatment_share` | `number` | 派生只读字段：`treatment_weight/(treatment_weight+control_weight)` |
+| `config_hash` | `string` | 世代配置哈希，随证据链持久化 |
+
+### 复核结论枚举
+- 严重度 `severity`：`CRITICAL` / `WARNING` / `INSUFFICIENT_SAMPLE` / `HEALTHY` / `UNQUOTED`
+- 止损动作 `stop_loss_action`：`ROUTE_TO_SHIELD_FALLBACK`（仅 CRITICAL）/ `HOLD_MONITOR` / `HOLD_WAIT_FOR_LATE_EXPOSURES` / `HOLD_NO_ACTION` / `SERVE_EXPERIMENT`
+
+### `campus_drift_reviews`（SQLite 表）
+- `seq_id INTEGER PRIMARY KEY AUTOINCREMENT`
+- `review_id TEXT NOT NULL`
+- `experiment_id TEXT NOT NULL`、`control_id TEXT NOT NULL`
+- `severity` / `status` / `reason_code` / `stop_loss_action TEXT NOT NULL`
+- `breaker_trigger_recommended INTEGER NOT NULL`
+- `epoch_versions_json TEXT NOT NULL`（触及的全部世代）
+- `pooled_chi_square REAL NOT NULL`
+- `observed_treatment_total` / `observed_control_total` / `fallback_diverted_total INTEGER NOT NULL`
+- `evidence_json TEXT NOT NULL`（逐世代：`config_hash`、预期份额、期望/实际计数、卡方、台账行 ID 与转基线条目）
+- `finding_json TEXT NOT NULL`（完整结论快照）
+- `reviewed_at TEXT NOT NULL`
+- 索引：`idx_drift_reviews_exp_epoch (experiment_id, reviewed_at)`；按世代查询在服务层对 `epoch_versions_json` 做包含匹配。

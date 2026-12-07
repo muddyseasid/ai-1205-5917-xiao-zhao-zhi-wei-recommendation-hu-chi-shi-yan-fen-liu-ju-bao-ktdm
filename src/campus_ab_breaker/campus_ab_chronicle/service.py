@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from collections import Counter
 import hashlib
+import json
 from pathlib import Path
 from typing import Any, Sequence
 
 from ..campus_exp_epoch_db.contracts import EpochSnapshot
 from ..core import utc_now_iso
 from ..exposure_drift_monitor.contracts import DriftMonitorReport
+from ..exposure_ledger_audit.contracts import ExposureDriftFinding, ExposureDriftReview
 from ..mutex_slot_arbiter.contracts import MutexRouteDecision
 from ..quota_remainder_guard.contracts import QuotaAllocationPlan
 from ..report_rate_circuit.contracts import BreakerTripTicket
@@ -18,6 +20,7 @@ from .contracts import (
     ChronicleRecordBundle,
     EffectiveMutexView,
     PersistedBreakerTicketRecord,
+    PersistedDriftReviewRecord,
 )
 
 
@@ -92,6 +95,57 @@ class CampusAbChronicleService:
         )
         self.store.insert_breaker_ticket(record)
         return record
+
+    def record_drift_review(
+        self,
+        review: ExposureDriftReview,
+        finding: ExposureDriftFinding,
+    ) -> PersistedDriftReviewRecord:
+        """Persist one drift review finding with its full per-epoch evidence chain."""
+        record = PersistedDriftReviewRecord(
+            review_id=review.review_id,
+            experiment_id=finding.experiment_id,
+            control_id=finding.control_id,
+            severity=finding.severity,
+            status=finding.status,
+            reason_code=finding.reason_code,
+            breaker_trigger_recommended=finding.breaker_trigger_recommended,
+            stop_loss_action=finding.stop_loss_action,
+            epoch_versions=finding.touched_epoch_versions,
+            pooled_chi_square=finding.pooled_chi_square,
+            observed_treatment_total=finding.observed_treatment_total,
+            observed_control_total=finding.observed_control_total,
+            fallback_diverted_total=finding.fallback_diverted_total,
+            evidence_json=json.dumps(
+                [item.to_dict() for item in finding.evidence],
+                sort_keys=True,
+                ensure_ascii=False,
+            ),
+            finding_json=json.dumps(finding.to_dict(), sort_keys=True, ensure_ascii=False),
+            reviewed_at=review.reviewed_at,
+        )
+        self.store.insert_drift_review(record)
+        return record
+
+    def record_drift_review_bundle(
+        self,
+        review: ExposureDriftReview,
+    ) -> list[PersistedDriftReviewRecord]:
+        """Persist every finding of a ledger review and return the stored records."""
+        return [self.record_drift_review(review, finding) for finding in review.findings]
+
+    def find_drift_reviews(
+        self,
+        experiment_id: str | None = None,
+        epoch_version: int | None = None,
+        limit: int = 50,
+    ) -> list[PersistedDriftReviewRecord]:
+        """Traceability lookup of drift evidence by experiment and/or generation."""
+        return self.store.fetch_drift_reviews(
+            experiment_id=experiment_id,
+            epoch_version=epoch_version,
+            limit=limit,
+        )
 
     def recent_bundle(self, limit: int = 20) -> ChronicleRecordBundle:
         """Fetch recent effective views and breaker tickets bound to active epoch metadata."""

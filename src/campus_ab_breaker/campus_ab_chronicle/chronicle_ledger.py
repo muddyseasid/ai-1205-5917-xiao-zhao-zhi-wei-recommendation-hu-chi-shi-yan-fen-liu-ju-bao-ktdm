@@ -16,6 +16,7 @@ from .contracts import (
     ChronicleRecordBundle,
     EffectiveMutexView,
     PersistedBreakerTicketRecord,
+    PersistedDriftReviewRecord,
 )
 
 
@@ -49,6 +50,29 @@ CREATE TABLE IF NOT EXISTS campus_breaker_tickets (
     reason_code TEXT NOT NULL,
     issued_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS campus_drift_reviews (
+    seq_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    review_id TEXT NOT NULL,
+    experiment_id TEXT NOT NULL,
+    control_id TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    status TEXT NOT NULL,
+    reason_code TEXT NOT NULL,
+    breaker_trigger_recommended INTEGER NOT NULL,
+    stop_loss_action TEXT NOT NULL,
+    epoch_versions_json TEXT NOT NULL,
+    pooled_chi_square REAL NOT NULL,
+    observed_treatment_total INTEGER NOT NULL,
+    observed_control_total INTEGER NOT NULL,
+    fallback_diverted_total INTEGER NOT NULL,
+    evidence_json TEXT NOT NULL,
+    finding_json TEXT NOT NULL,
+    reviewed_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_drift_reviews_exp_epoch
+    ON campus_drift_reviews (experiment_id, reviewed_at);
 """
 
 
@@ -131,6 +155,95 @@ class ChronicleLedgerStore:
         finally:
             conn.close()
 
+    def _row_to_drift_review(self, row: Any) -> PersistedDriftReviewRecord:
+        return PersistedDriftReviewRecord(
+            review_id=str(row["review_id"]),
+            experiment_id=str(row["experiment_id"]),
+            control_id=str(row["control_id"]),
+            severity=str(row["severity"]),
+            status=str(row["status"]),
+            reason_code=str(row["reason_code"]),
+            breaker_trigger_recommended=bool(row["breaker_trigger_recommended"]),
+            stop_loss_action=str(row["stop_loss_action"]),
+            epoch_versions=tuple(json.loads(row["epoch_versions_json"])),
+            pooled_chi_square=float(row["pooled_chi_square"]),
+            observed_treatment_total=int(row["observed_treatment_total"]),
+            observed_control_total=int(row["observed_control_total"]),
+            fallback_diverted_total=int(row["fallback_diverted_total"]),
+            evidence_json=str(row["evidence_json"]),
+            finding_json=str(row["finding_json"]),
+            reviewed_at=str(row["reviewed_at"]),
+        )
+
+    def insert_drift_review(self, record: PersistedDriftReviewRecord) -> None:
+        """Persist a drift review finding and its evidence chain inside BEGIN IMMEDIATE."""
+        conn = open_wal_connection(self.db_path)
+        try:
+            with begin_immediate(conn):
+                conn.execute(
+                    """
+                    INSERT INTO campus_drift_reviews (
+                        review_id, experiment_id, control_id, severity, status,
+                        reason_code, breaker_trigger_recommended, stop_loss_action,
+                        epoch_versions_json, pooled_chi_square, observed_treatment_total,
+                        observed_control_total, fallback_diverted_total,
+                        evidence_json, finding_json, reviewed_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        record.review_id,
+                        record.experiment_id,
+                        record.control_id,
+                        record.severity,
+                        record.status,
+                        record.reason_code,
+                        1 if record.breaker_trigger_recommended else 0,
+                        record.stop_loss_action,
+                        json.dumps(list(record.epoch_versions), ensure_ascii=False),
+                        float(record.pooled_chi_square),
+                        int(record.observed_treatment_total),
+                        int(record.observed_control_total),
+                        int(record.fallback_diverted_total),
+                        record.evidence_json,
+                        record.finding_json,
+                        record.reviewed_at,
+                    ),
+                )
+        finally:
+            conn.close()
+
+    def fetch_drift_reviews(
+        self,
+        experiment_id: str | None = None,
+        epoch_version: int | None = None,
+        limit: int = 50,
+    ) -> list[PersistedDriftReviewRecord]:
+        """Traceability query: find drift review evidence by experiment and/or generation.
+
+        ``epoch_version`` matches reviews whose touched-generation list contains the
+        epoch, so the evidence behind any breaker halt is retrievable per generation.
+        """
+        safe_limit = max(1, int(limit))
+        conn = open_wal_connection(self.db_path)
+        try:
+            clauses: list[str] = []
+            params: list[Any] = []
+            if experiment_id is not None:
+                clauses.append("experiment_id = ?")
+                params.append(str(experiment_id))
+            where_sql = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+            rows = conn.execute(
+                f"SELECT * FROM campus_drift_reviews{where_sql} ORDER BY seq_id DESC LIMIT ?",
+                (*params, safe_limit),
+            ).fetchall()
+        finally:
+            conn.close()
+
+        records = [self._row_to_drift_review(row) for row in rows]
+        if epoch_version is None:
+            return records
+        return [record for record in records if int(epoch_version) in record.epoch_versions]
+
     def fetch_recent(
         self,
         active_epoch_version: int,
@@ -147,6 +260,10 @@ class ChronicleLedgerStore:
             ).fetchall()
             ticket_rows = conn.execute(
                 "SELECT * FROM campus_breaker_tickets ORDER BY seq_id DESC LIMIT ?",
+                (safe_limit,),
+            ).fetchall()
+            review_rows = conn.execute(
+                "SELECT * FROM campus_drift_reviews ORDER BY seq_id DESC LIMIT ?",
                 (safe_limit,),
             ).fetchall()
         finally:
@@ -184,11 +301,13 @@ class ChronicleLedgerStore:
             )
             for row in ticket_rows
         ]
+        reviews = [self._row_to_drift_review(row) for row in review_rows]
         return ChronicleRecordBundle(
             active_epoch_version=active_epoch_version,
             active_config_hash=active_config_hash,
             effective_views=views,
             breaker_tickets=tickets,
+            drift_reviews=reviews,
         )
 
     def export_bundle_atomically(

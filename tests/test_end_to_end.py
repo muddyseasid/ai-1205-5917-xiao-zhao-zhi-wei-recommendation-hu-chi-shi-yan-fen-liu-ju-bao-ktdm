@@ -110,6 +110,32 @@ class TestCampusAbEndToEnd(unittest.TestCase):
             parsed = json.loads(proc.stdout)
             self.assertEqual(parsed["mode"], subcmd)
 
+    def test_cli_subprocess_audit_ledger(self) -> None:
+        """The audit-ledger CLI returns a persisted review and a breaker halt for the critical pair."""
+        project_root = Path(__file__).resolve().parents[1]
+        env_src = str(project_root / "src")
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "campus_ab_breaker.cli",
+                "audit-ledger",
+                "--ledger",
+                str(project_root / "sample_data" / "campus_exposure_ledger_audit.json"),
+            ],
+            cwd=str(project_root),
+            env={"PYTHONPATH": env_src, "PATH": ""},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        parsed = json.loads(proc.stdout)
+        severities = {f["experiment_id"]: f["severity"] for f in parsed["review"]["findings"]}
+        self.assertEqual(severities["exp_cold_boost_v2"], "CRITICAL")
+        self.assertEqual(severities["exp_salary_debias_v1"], "INSUFFICIENT_SAMPLE")
+        self.assertEqual(len(parsed["breaker_halts"]), 1)
+        self.assertEqual(len(parsed["persisted_review_ids"]), 2)
+
     def test_live_http_server_routes_and_workflow(self) -> None:
         """Live ThreadingHTTPServer serves /healthz, /routes, /route, /guardrail/trip, and /chronicle/recent."""
         with tempfile.TemporaryDirectory() as tmpdir:

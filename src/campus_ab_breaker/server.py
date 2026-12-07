@@ -20,6 +20,11 @@ from .campus_exp_epoch_db import (
 )
 from .core import CampusAbError, InvalidTrafficSpecError, load_json_file
 from .exposure_drift_monitor import ExposureDriftMonitorService
+from .exposure_ledger_audit import (
+    EpochExpectedQuota,
+    ExposureLedgerAuditService,
+    LedgerExposureRow,
+)
 from .grad_bucket_assigner import GradSessionRequest
 from .mutex_slot_arbiter import MutexSlotArbiterService
 from .quota_remainder_guard import QuotaRemainderGuardService
@@ -69,6 +74,16 @@ class CampusAbRuntime:
         )
         self.quota_guard = QuotaRemainderGuardService(
             default_total_buckets=int(self.defaults.get("total_buckets", 1000))
+        )
+        self.ledger_audit = ExposureLedgerAuditService(
+            min_samples_per_side=int(self.defaults.get("min_exposure_samples", 30)),
+            srm_chi2_threshold=float(self.defaults.get("srm_chi2_alert_threshold", 6.635)),
+            critical_chi2_threshold=float(
+                self.defaults.get("srm_critical_chi2_threshold", 15.0)
+            ),
+            z_threshold=float(self.defaults.get("z_score_alert_threshold", 2.576)),
+            metric_min_samples=int(self.defaults.get("min_exposure_samples", 30)),
+            variance_epsilon=float(self.defaults.get("variance_epsilon", 1e-12)),
         )
         self._lock = threading.RLock()
 
@@ -195,6 +210,78 @@ class CampusAbRuntime:
             bundle = self.chronicle.recent_bundle(limit=limit)
             return bundle.to_dict()
 
+    def audit_exposure_ledger(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Review actual ledger exposures against per-epoch quotas and trigger breakers on critical SRM drift.
+
+        Expected shares always come from the effective quota of the exposure's own
+        generation. ``FALLBACK_DIVERTED`` rows are attributed separately and excluded
+        from the original control group. Critical, sufficiently-powered drift reuses
+        the existing epoch-DB breaker halt so the stop-loss remains traceable.
+        """
+        with self._lock:
+            raw_rows = payload.get("exposure_rows")
+            if not isinstance(raw_rows, list) or not raw_rows:
+                raise InvalidTrafficSpecError("exposure_rows must be a non-empty list")
+            rows = [LedgerExposureRow.from_dict(item) for item in raw_rows]
+
+            explicit_quotas = [
+                EpochExpectedQuota.from_dict(item)
+                for item in payload.get("expected_quotas", [])
+            ]
+            if not explicit_quotas:
+                history = self.epoch_db.list_epoch_history(limit=100)
+                explicit_quotas = self.ledger_audit.resolve_quotas_from_history(history, rows)
+
+            review = self.ledger_audit.review(rows=rows, quotas=explicit_quotas)
+            persisted_reviews = self.chronicle.record_drift_review_bundle(review)
+
+            halt_transitions = []
+            for finding in review.findings:
+                if not finding.breaker_trigger_recommended:
+                    continue
+                if self.breaker.get_experiment_state(finding.experiment_id) != "CLOSED":
+                    continue
+                transition = self.epoch_db.apply_breaker_halt(
+                    experiment_id=finding.experiment_id,
+                    state="OPEN",
+                    action=finding.stop_loss_action or "ROUTE_TO_SHIELD_FALLBACK",
+                    ticket_id=f"drift_{review.review_id}",
+                    actor="exposure_ledger_audit",
+                )
+                self.breaker.sync_from_epoch(transition.snapshot)
+                self.chronicle.sync_from_epoch(transition.snapshot)
+                halt_transitions.append(transition.to_dict())
+
+            return {
+                "review": review.to_dict(),
+                "persisted_review_ids": [record.review_id for record in persisted_reviews],
+                "breaker_halts": halt_transitions,
+                "active_epoch_version": self.arbiter.active_epoch_version,
+                "active_config_hash": self.arbiter.active_config_hash,
+            }
+
+    def trace_drift_reviews(
+        self,
+        experiment_id: str | None = None,
+        epoch_version: int | None = None,
+        limit: int = 50,
+    ) -> dict[str, Any]:
+        """Retrieve persisted drift review evidence by experiment and/or generation."""
+        with self._lock:
+            records = self.chronicle.find_drift_reviews(
+                experiment_id=experiment_id,
+                epoch_version=epoch_version,
+                limit=limit,
+            )
+            return {
+                "query": {
+                    "experiment_id": experiment_id,
+                    "epoch_version": epoch_version,
+                    "limit": limit,
+                },
+                "drift_reviews": [record.to_dict() for record in records],
+            }
+
 
 ROUTES_MANIFEST = [
     {"method": "GET", "path": "/healthz", "summary": "Liveness and active epoch config_hash check"},
@@ -203,6 +290,8 @@ ROUTES_MANIFEST = [
     {"method": "POST", "path": "/api/v1/campus-ab/guardrail/trip", "summary": "Evaluate fake-job report signal and trip circuit breaker"},
     {"method": "POST", "path": "/api/v1/campus-ab/epoch/publish", "summary": "Publish or rollback experiment epoch under optimistic lock"},
     {"method": "GET", "path": "/api/v1/campus-ab/chronicle/recent", "summary": "Query recent effective mutex views and breaker tickets"},
+    {"method": "POST", "path": "/api/v1/campus-ab/drift/audit-ledger", "summary": "Review actual ledger exposures against per-epoch quotas and trigger critical-drift halt"},
+    {"method": "GET", "path": "/api/v1/campus-ab/drift/reviews", "summary": "Trace persisted drift review evidence by experiment and epoch"},
 ]
 
 
@@ -262,6 +351,21 @@ def make_handler(runtime: CampusAbRuntime) -> type[BaseHTTPRequestHandler]:
                 limit = int(qs.get("limit", ["20"])[0])
                 self._send_json(HTTPStatus.OK, runtime.recent_chronicle(limit=limit))
                 return
+            if parsed.path == "/api/v1/campus-ab/drift/reviews":
+                qs = parse_qs(parsed.query)
+                experiment_id = qs.get("experiment_id", [None])[0]
+                epoch_raw = qs.get("epoch_version", [None])[0]
+                epoch_version = None if epoch_raw is None else int(epoch_raw)
+                limit = int(qs.get("limit", ["50"])[0])
+                self._send_json(
+                    HTTPStatus.OK,
+                    runtime.trace_drift_reviews(
+                        experiment_id=experiment_id,
+                        epoch_version=epoch_version,
+                        limit=limit,
+                    ),
+                )
+                return
             self._send_json(
                 HTTPStatus.NOT_FOUND,
                 {"error_code": "ROUTE_NOT_FOUND", "path": parsed.path},
@@ -279,6 +383,9 @@ def make_handler(runtime: CampusAbRuntime) -> type[BaseHTTPRequestHandler]:
                     return
                 if parsed.path == "/api/v1/campus-ab/epoch/publish":
                     self._send_json(HTTPStatus.OK, runtime.publish_epoch(body))
+                    return
+                if parsed.path == "/api/v1/campus-ab/drift/audit-ledger":
+                    self._send_json(HTTPStatus.OK, runtime.audit_exposure_ledger(body))
                     return
                 self._send_json(
                     HTTPStatus.NOT_FOUND,

@@ -4,6 +4,7 @@
   "default_epoch_salt": "campus_2026_spring_v1",
   "z_score_alert_threshold": 2.576,
   "srm_chi2_alert_threshold": 6.635,
+  "srm_critical_chi2_threshold": 15.0,
   "min_exposure_samples": 30,
   "variance_epsilon": 1e-12,
   "quota_conservation_tolerance": 0,
