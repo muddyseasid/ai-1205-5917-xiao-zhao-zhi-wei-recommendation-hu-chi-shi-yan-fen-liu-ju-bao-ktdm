@@ -1,0 +1,33 @@
+{
+  "priority_order": [
+    "BREAKER_SHIELD",
+    "COMPLIANCE_HOLD",
+    "CORE_EXPERIMENT",
+    "EXPLORATION_BOOST",
+    "BASELINE_CONTROL"
+  ],
+  "tier_ranks": {
+    "BREAKER_SHIELD": 500,
+    "COMPLIANCE_HOLD": 400,
+    "CORE_EXPERIMENT": 300,
+    "EXPLORATION_BOOST": 200,
+    "BASELINE_CONTROL": 100
+  },
+  "mutex_domain_rules": {
+    "enforce_zero_overlap": true,
+    "allow_breaker_preemption": true,
+    "fallback_experiment_id": "exp_campus_control_baseline"
+  },
+  "report_categories": [
+    "fee_fraud",
+    "ghost_posting",
+    "salary_bait",
+    "agency_masquerade"
+  ],
+  "stop_loss_actions": {
+    "CLOSED": "SERVE_EXPERIMENT",
+    "HALF_OPEN": "THROTTLE_CANARY_10PCT",
+    "OPEN": "ROUTE_TO_SHIELD_FALLBACK",
+    "LOCKED_ROLLBACK": "FREEZE_AND_ROLLBACK_EPOCH"
+  }
+}

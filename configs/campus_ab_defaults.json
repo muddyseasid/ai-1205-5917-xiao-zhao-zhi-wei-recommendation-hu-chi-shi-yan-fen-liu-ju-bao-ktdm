@@ -1,0 +1,29 @@
+{
+  "total_buckets": 1000,
+  "hash_algorithm": "sha256",
+  "default_epoch_salt": "campus_2026_spring_v1",
+  "z_score_alert_threshold": 2.576,
+  "srm_chi2_alert_threshold": 6.635,
+  "min_exposure_samples": 30,
+  "variance_epsilon": 1e-12,
+  "quota_conservation_tolerance": 0,
+  "layers": [
+    "recall_layer",
+    "rerank_layer",
+    "cold_start_boost",
+    "fake_job_shield"
+  ],
+  "default_breaker_policy": {
+    "open_report_rate_threshold": 0.035,
+    "posterior_risk_threshold": 0.82,
+    "min_impressions_for_trip": 100,
+    "half_open_probe_impressions": 50,
+    "cooldown_seconds": 900,
+    "category_weights": {
+      "fee_fraud": 2.4,
+      "ghost_posting": 1.6,
+      "salary_bait": 1.2,
+      "agency_masquerade": 2.0
+    }
+  }
+}

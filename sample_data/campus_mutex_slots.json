@@ -1,0 +1,110 @@
+{
+  "epoch_label": "spring_campus_2026_wave_04",
+  "epoch_salt": "campus_2026_spring_v4",
+  "total_buckets": 1000,
+  "layers": {
+    "recall_layer": {
+      "salt": "recall_spring_2026",
+      "slots": [
+        {
+          "rule_id": "rule_recall_semantic_v3",
+          "experiment_id": "exp_recall_dual_tower_v3",
+          "layer_id": "recall_layer",
+          "start_bucket": 0,
+          "end_bucket": 350,
+          "priority_tier": 300,
+          "is_breaker_shield": false,
+          "target_degree": "all",
+          "weight_share": "0.35"
+        },
+        {
+          "rule_id": "rule_recall_major_graph",
+          "experiment_id": "exp_recall_major_kg_v2",
+          "layer_id": "recall_layer",
+          "start_bucket": 350,
+          "end_bucket": 650,
+          "priority_tier": 300,
+          "is_breaker_shield": false,
+          "target_degree": "all",
+          "weight_share": "0.30"
+        },
+        {
+          "rule_id": "rule_recall_control",
+          "experiment_id": "exp_campus_control_baseline",
+          "layer_id": "recall_layer",
+          "start_bucket": 650,
+          "end_bucket": 1000,
+          "priority_tier": 100,
+          "is_breaker_shield": false,
+          "target_degree": "all",
+          "weight_share": "0.35"
+        }
+      ]
+    },
+    "rerank_layer": {
+      "salt": "rerank_spring_2026",
+      "slots": [
+        {
+          "rule_id": "rule_rerank_cold_boost",
+          "experiment_id": "exp_cold_boost_v2",
+          "layer_id": "rerank_layer",
+          "start_bucket": 0,
+          "end_bucket": 300,
+          "priority_tier": 300,
+          "is_breaker_shield": false,
+          "target_degree": "bachelor",
+          "weight_share": "0.30"
+        },
+        {
+          "rule_id": "rule_rerank_salary_debias",
+          "experiment_id": "exp_salary_debias_v1",
+          "layer_id": "rerank_layer",
+          "start_bucket": 300,
+          "end_bucket": 700,
+          "priority_tier": 300,
+          "is_breaker_shield": false,
+          "target_degree": "all",
+          "weight_share": "0.40"
+        },
+        {
+          "rule_id": "rule_rerank_control",
+          "experiment_id": "exp_campus_control_baseline",
+          "layer_id": "rerank_layer",
+          "start_bucket": 700,
+          "end_bucket": 1000,
+          "priority_tier": 100,
+          "is_breaker_shield": false,
+          "target_degree": "all",
+          "weight_share": "0.30"
+        }
+      ]
+    },
+    "fake_job_shield": {
+      "salt": "shield_spring_2026",
+      "slots": [
+        {
+          "rule_id": "rule_shield_strict_verify",
+          "experiment_id": "exp_fake_job_shield_strict",
+          "layer_id": "fake_job_shield",
+          "start_bucket": 0,
+          "end_bucket": 500,
+          "priority_tier": 500,
+          "is_breaker_shield": true,
+          "target_degree": "all",
+          "weight_share": "0.50"
+        },
+        {
+          "rule_id": "rule_shield_standard",
+          "experiment_id": "exp_fake_job_shield_std",
+          "layer_id": "fake_job_shield",
+          "start_bucket": 500,
+          "end_bucket": 1000,
+          "priority_tier": 400,
+          "is_breaker_shield": false,
+          "target_degree": "all",
+          "weight_share": "0.50"
+        }
+      ]
+    }
+  }
+}

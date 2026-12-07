@@ -1,0 +1,74 @@
+{
+  "batch_id": "grad_sess_20260408_01",
+  "requests": [
+    {
+      "request_id": "req_001",
+      "grad_uid": "grad_2026_thu_88412",
+      "degree_level": "master",
+      "major_code": "081200",
+      "target_city": "北京",
+      "layer_id": "recall_layer",
+      "session_ts": "2026-04-08T09:15:00Z"
+    },
+    {
+      "request_id": "req_002",
+      "grad_uid": "grad_2026_zju_19304",
+      "degree_level": "bachelor",
+      "major_code": "080901",
+      "target_city": "杭州",
+      "layer_id": "rerank_layer",
+      "session_ts": "2026-04-08T09:15:12+08:00"
+    },
+    {
+      "request_id": "req_003",
+      "grad_uid": "grad_2026_fdu_55210",
+      "degree_level": "bachelor",
+      "major_code": "020301",
+      "target_city": "上海",
+      "layer_id": "rerank_layer",
+      "session_ts": "2026-04-08T09:16:04Z"
+    },
+    {
+      "request_id": "req_004",
+      "grad_uid": "grad_2026_hust_44091",
+      "degree_level": "phd",
+      "major_code": "081203",
+      "target_city": "武汉",
+      "layer_id": "recall_layer",
+      "session_ts": "2026-04-08T09:17:22Z"
+    },
+    {
+      "request_id": "req_005",
+      "grad_uid": "grad_2026_scu_77105",
+      "degree_level": "bachelor",
+      "major_code": "120201",
+      "target_city": "成都",
+      "layer_id": "fake_job_shield",
+      "session_ts": "2026-04-08T09:18:45Z"
+    },
+    {
+      "request_id": "req_006",
+      "grad_uid": "grad_2026_nju_63918",
+      "degree_level": "master",
+      "major_code": "083500",
+      "target_city": "南京",
+      "layer_id": "rerank_layer",
+      "session_ts": "2026-04-08T09:19:10Z"
+    }
+  ],
+  "exposure_streams": {
+    "treatment_exp_cold_boost_v2": [100004.2, 100004.5, 100004.1, 100004.8, 100004.3, 100004.6, 100004.4, 100004.7, 100004.0, 100004.9, 100004.2, 100004.5, 100004.3, 100004.6, 100004.1, 100004.4, 100004.8, 100004.2, 100004.5, 100004.7, 100004.3, 100004.6, 100004.4, 100004.1, 100004.9, 100004.5, 100004.2, 100004.6, 100004.3, 100004.4],
+    "control_exp_campus_control_baseline": [100000.1, 100000.3, 100000.2, 100000.4, 100000.1, 100000.5, 100000.2, 100000.3, 100000.0, 100000.4, 100000.2, 100000.1, 100000.3, 100000.5, 100000.2, 100000.4, 100000.1, 100000.3, 100000.2, 100000.4, 100000.3, 100000.1, 100000.5, 100000.2, 100000.4, 100000.3, 100000.1, 100000.2, 100000.4, 100000.3]
+  },
+  "report_window": {
+    "experiment_id": "exp_cold_boost_v2",
+    "impressions": 500,
+    "reports_total": 29,
+    "category_logits": {
+      "fee_fraud": 4.2,
+      "ghost_posting": 2.9,
+      "salary_bait": 1.8,
+      "agency_masquerade": 3.5
+    }
+  }
+}
